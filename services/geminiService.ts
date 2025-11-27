@@ -1,59 +1,36 @@
-import { GoogleGenAI } from "@google/genai";
 import { SearchResult, GroundingChunk } from "../types";
 
-const ai = new GoogleGenAI({ apiKey: process.env.API_KEY });
-
-const MODEL_NAME = "gemini-2.5-flash";
-const IMAGE_MODEL_NAME = "gemini-2.5-flash-image";
+const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL;
+const ANON_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY;
 
 export const searchParks = async (
-  query: string, 
+  query: string,
   userLocation?: { latitude: number; longitude: number }
 ): Promise<SearchResult> => {
   try {
-    let contents = `Encuentra parques de calistenia, barras de dominadas o parques de street workout en: ${query}. 
-    Dame una lista detallada con sus nombres y qué tipo de equipamiento tienen si es posible.`;
-
-    const toolConfig: any = {};
-
-    // Integrate user location if available for better precision
-    if (userLocation) {
-       // If query is vague (e.g. "near me"), rely heavily on latLng
-       if (query.toLowerCase().includes("cerca") || query.toLowerCase().includes("near") || query === "Ubicación actual") {
-         contents = "Encuentra parques de calistenia y street workout lo más cerca posible de mi ubicación actual.";
-       }
-       toolConfig.retrievalConfig = {
-         latLng: {
-           latitude: userLocation.latitude,
-           longitude: userLocation.longitude
-         }
-       };
-    }
-
-    const response = await ai.models.generateContent({
-      model: MODEL_NAME,
-      contents: contents,
-      config: {
-        tools: [{ googleMaps: {} }],
-        toolConfig: toolConfig,
-        systemInstruction: "Eres un experto en calistenia y fitness. Tu objetivo es ayudar a los usuarios a encontrar los mejores lugares para entrenar al aire libre en España. Sé conciso y útil.",
+    const response = await fetch(`${SUPABASE_URL}/functions/v1/search-parks`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${ANON_KEY}`,
       },
+      body: JSON.stringify({
+        query,
+        latitude: userLocation?.latitude,
+        longitude: userLocation?.longitude,
+      }),
     });
 
-    const text = response.text || "No se encontraron resultados de texto.";
-    
-    // Extract grounding chunks safely
-    const chunks: GroundingChunk[] = 
-      response.candidates?.[0]?.groundingMetadata?.groundingChunks || [];
+    if (!response.ok) {
+      throw new Error(`API error: ${response.statusText}`);
+    }
 
-    // Filter only maps chunks
-    const mapsChunks = chunks.filter(c => c.maps !== undefined);
+    const data = await response.json();
 
     return {
-      text,
-      locations: mapsChunks
+      text: data.text || "No se encontraron resultados.",
+      locations: data.locations || [],
     };
-
   } catch (error) {
     console.error("Error searching parks:", error);
     throw error;
